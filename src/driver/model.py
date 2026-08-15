@@ -14,3 +14,14 @@ class LoginResponse:
     """
     token: str
     success: bool
+
+@dataclass
+class StatusResponse:
+    """
+    Response del estado actual del router.
+    Args:
+        connect: True si hay conexión a internet.
+        authenticated: True si está logueado.
+    """
+    connect: bool
+    authenticated: bool

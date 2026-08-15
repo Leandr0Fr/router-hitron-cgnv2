@@ -1,13 +1,15 @@
 """Driver HTTP asíncrono para el router Hitron CGNV2."""
 
+import asyncio
 import httpx
 
 from src.config.settings import settings
 from src.constants.urls import BASE_URL, ROUTES
-from src.driver.model import LoginResponse
+from src.driver.model import LoginResponse, StatusResponse
 from src.driver.ssl import get_ssl_router
 from src.exceptions.exceptions import HitronAuthError, HitronRequestError
 from src.utils.cookie import get_clean_cookie
+from src.utils.ping import has_ping_packets
 
 class Hitron:
     """
@@ -57,9 +59,38 @@ class Hitron:
             raise HitronAuthError("Es necesario loguearse previamente")
         try:
             response = await self.http.get(ROUTES["logout"])
-            if "/login.asp" in str(response.url):
+            if "/login.asp" in str(response.text):
                 self.is_authenticated = False
                 return True
             return False
         except httpx.HTTPError as e:
             raise HitronRequestError("Error de red al cerrar sesión") from e
+
+    async def status(self, host: str = "google.com") -> StatusResponse:
+        """
+        Estado actual del router.
+        Args:
+            host: str -> url al que se le hace un ping para saber si el router tiene 
+            conexión a internet
+        Returns
+            StatusResponse: Diccionario con el estado del router.
+        """
+        if not self.is_authenticated:
+            return StatusResponse(False, False)
+        try:
+            await self.http.post(
+                ROUTES["lan_ping"],
+                data={"file": "feat-lan-debug", "dir": "admin/", "ping": host},
+                follow_redirects=True,
+            )
+            # Máximo de reintentos mientras el router acumula ecos del ping.
+            connect = False
+            for _ in range(15):
+                response = await self.http.get(ROUTES["lan_diag"], follow_redirects=True)
+                if has_ping_packets(response.text):
+                    connect = True
+                    break
+                await asyncio.sleep(1)
+            return StatusResponse(connect, True)
+        except httpx.HTTPError as e:
+            raise HitronRequestError("Error de red al obtener el estado del router") from e
