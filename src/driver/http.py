@@ -3,6 +3,8 @@
 import httpx
 
 from src.config.settings import settings
+from src.constants.urls import BASE_URL, ROUTES
+from src.driver.model import LoginResponse
 from src.driver.ssl import get_ssl_router
 from src.utils.cookie import get_clean_cookie
 
@@ -16,11 +18,11 @@ class Hitron:
     """
     def __init__(self) -> None:
         self.http = httpx.AsyncClient(
-            base_url=f"https://{settings.host}", verify=get_ssl_router(), timeout=30.0
+            base_url=BASE_URL, verify=get_ssl_router(), timeout=30.0
         )
         self.is_authenticated = False
 
-    async def login(self) -> bool:
+    async def login(self) -> LoginResponse:
         """
         Inicia sesión en el router Hitron CGNV2.
         Args:
@@ -31,13 +33,16 @@ class Hitron:
         if self.is_authenticated:
             return True
         response = await self.http.post(
-            "/goform/login",
+            ROUTES["login_action"],
             data={"user": settings.user, "pws": settings.password},
             follow_redirects=True,
         )
         user_id = await get_clean_cookie(str(response.cookies))
-        self.is_authenticated = "/login.asp" not in str(response.url)
-        return self.is_authenticated
+        self.is_authenticated = ROUTES["login"] not in str(response.url)
+        return LoginResponse(
+            token=user_id,
+            success=self.is_authenticated
+        )
 
     async def logout(self) -> bool:
         """
@@ -48,12 +53,12 @@ class Hitron:
             bool: True si la sesión se cerró correctamente, False en caso contrario.
         """
         if not self.is_authenticated:
-            return self.is_authenticated
+            return True
         try:
-            response = await self.http.get(
-                "/goform/logout"
-            )
-            self.is_authenticated = False
+            response = await self.http.get(ROUTES["logout"])
+            if "/login.asp" in str(response.url):
+                self.is_authenticated = False
+                return True
+            return self.is_authenticated
         except Exception as e:
             raise e
-        return self.is_authenticated
