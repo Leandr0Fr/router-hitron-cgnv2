@@ -6,6 +6,7 @@ from src.config.settings import settings
 from src.constants.urls import BASE_URL, ROUTES
 from src.driver.model import LoginResponse
 from src.driver.ssl import get_ssl_router
+from src.exceptions.exceptions import HitronAuthError, HitronRequestError
 from src.utils.cookie import get_clean_cookie
 
 class Hitron:
@@ -53,12 +54,12 @@ class Hitron:
             bool: True si la sesión se cerró correctamente, False en caso contrario.
         """
         if not self.is_authenticated:
-            return True
+            raise HitronAuthError("Es necesario loguearse previamente")
         try:
             response = await self.http.get(ROUTES["logout"])
             if "/login.asp" in str(response.url):
                 self.is_authenticated = False
                 return True
-            return self.is_authenticated
-        except Exception as e:
-            raise e
+            return False
+        except httpx.HTTPError as e:
+            raise HitronRequestError("Error de red al cerrar sesión") from e
