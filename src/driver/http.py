@@ -5,11 +5,12 @@ import httpx
 
 from src.config.settings import settings
 from src.constants.urls import BASE_URL, ROUTES
-from src.driver.model import LoginResponse, StatusResponse
+from src.driver.model import LoginResponse, PermittedUser, StatusResponse
 from src.driver.ssl import get_ssl_router
 from src.exceptions.exceptions import HitronAuthError, HitronRequestError
 from src.utils.cookie import get_clean_cookie
 from src.utils.ping import has_ping_packets
+from src.utils.wireless import parse_connected_macs, parse_permitted_users
 
 class Hitron:
     """
@@ -94,3 +95,39 @@ class Hitron:
             return StatusResponse(connect, True)
         except httpx.HTTPError as e:
             raise HitronRequestError("Error de red al obtener el estado del router") from e
+
+    async def get_users_connected(self) -> list[str]:
+        """
+        Obtiene la lista de usuarios conectados al router.
+        Args:
+            None
+        Returns:
+            list[str]: Lista de usuarios conectados al router.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(ROUTES["list_macs"], follow_redirects=True)
+            return parse_connected_macs(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener la lista de los macs conectados"
+            ) from e
+
+    async def get_users_permitted(self) -> list[PermittedUser]:
+        """
+        Obtiene la lista de control WiFi (nombre, índice y MAC).
+        Args:
+            None
+        Returns:
+            list[PermittedUser]: Dispositivos de la Wireless Control List.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(ROUTES["list_macs"], follow_redirects=True)
+            return parse_permitted_users(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener la lista de macs permitidos"
+            ) from e

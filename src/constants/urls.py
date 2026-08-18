@@ -11,6 +11,7 @@ ROUTES: dict[str, str] = {
     "main_menu": f"{BASE_URL}/admin/cable-Systeminfo.asp",
     "cable_initialization": f"{BASE_URL}/admin/cable-initial.asp",
     "cable_status": f"{BASE_URL}/admin/cable-status.asp",
+    "list_macs": f"{BASE_URL}/admin/wireless_ac.asp",
     "cable_password": f"{BASE_URL}/admin/cable-password.asp",
     "cable_spectrum": f"{BASE_URL}/admin/cable-spectrum.asp",
     "cable_events": f"{BASE_URL}/admin/cable-eventlog.asp",

@@ -1,8 +1,9 @@
 """
-Modelos de la API de login del router Hitron CGNV2.
+Modelos de la API del router Hitron CGNV2.
 """
 
 from dataclasses import dataclass
+from typing import TypedDict
 
 @dataclass
 class LoginResponse:
@@ -25,3 +26,15 @@ class StatusResponse:
     """
     connect: bool
     authenticated: bool
+
+class PermittedUser(TypedDict):
+    """
+    Dispositivo de la lista de control WiFi.
+    Args:
+        index: Índice mostrado en el panel (empieza en 1).
+        name: Nombre del dispositivo.
+        mac: Dirección MAC en formato AA:BB:CC:DD:EE:FF.
+    """
+    index: int
+    name: str
+    mac: str
