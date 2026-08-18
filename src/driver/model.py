@@ -27,9 +27,10 @@ class StatusResponse:
     connect: bool
     authenticated: bool
 
-class PermittedUser(TypedDict):
+class RegisteredMac(TypedDict):
     """
-    Dispositivo de la lista de control WiFi.
+    Entrada de la lista de MACs registradas (Wireless Control List).
+    No implica acceso exclusivo: el filtro se aplica solo al activar ese modo.
     Args:
         index: Índice mostrado en el panel (empieza en 1).
         name: Nombre del dispositivo.

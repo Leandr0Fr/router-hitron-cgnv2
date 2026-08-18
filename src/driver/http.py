@@ -5,12 +5,16 @@ import httpx
 
 from src.config.settings import settings
 from src.constants.urls import BASE_URL, ROUTES
-from src.driver.model import LoginResponse, PermittedUser, StatusResponse
+from src.driver.model import LoginResponse, RegisteredMac, StatusResponse
 from src.driver.ssl import get_ssl_router
 from src.exceptions.exceptions import HitronAuthError, HitronRequestError
 from src.utils.cookie import get_clean_cookie
 from src.utils.ping import has_ping_packets
-from src.utils.wireless import parse_connected_macs, parse_permitted_users
+from src.utils.wireless import (
+    normalize_mac,
+    parse_connected_macs,
+    parse_registered_macs,
+)
 
 class Hitron:
     """
@@ -114,20 +118,101 @@ class Hitron:
                 "Error de red al obtener la lista de los macs conectados"
             ) from e
 
-    async def get_users_permitted(self) -> list[PermittedUser]:
+    async def get_registered_macs(self) -> list[RegisteredMac]:
         """
-        Obtiene la lista de control WiFi (nombre, índice y MAC).
+        Obtiene las MACs registradas en la Wireless Control List.
         Args:
             None
         Returns:
-            list[PermittedUser]: Dispositivos de la Wireless Control List.
+            list[RegisteredMac]: Dispositivos registrados (nombre, índice y MAC).
         """
         if not self.is_authenticated:
             raise HitronAuthError("Es necesario loguearse previamente")
         try:
             response = await self.http.get(ROUTES["list_macs"], follow_redirects=True)
-            return parse_permitted_users(response.text)
+            return parse_registered_macs(response.text)
         except httpx.HTTPError as e:
             raise HitronRequestError(
-                "Error de red al obtener la lista de macs permitidos"
+                "Error de red al obtener la lista de MACs registradas"
+            ) from e
+
+    async def is_user_connected(self, mac: str) -> bool:
+        """
+        Indica si la MAC está entre los clientes WiFi conectados.
+        Args:
+            mac: Dirección MAC del cliente WiFi.
+        Returns:
+            bool: True si el dispositivo figura como conectado.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        mac_norm = normalize_mac(mac)
+        users_connected = await self.get_users_connected()
+        return mac_norm in users_connected
+
+    async def is_mac_registered(self, mac: str) -> bool:
+        """
+        Indica si la MAC ya está en la lista de registradas.
+        Args:
+            mac: Dirección MAC del cliente WiFi.
+        Returns:
+            bool: True si el dispositivo ya figura como registrado.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        mac_norm = normalize_mac(mac)
+        registered = await self.get_registered_macs()
+        return mac_norm in [entry["mac"] for entry in registered]
+
+    async def is_registered_list_full(self) -> bool:
+        """
+        Indica si la lista de MACs registradas está llena.
+        Args:
+            None
+        Returns:
+            bool: True si la lista de MACs registradas está llena.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        registered = await self.get_registered_macs()
+        return len(registered) == 16
+
+    async def add_registered_mac(self, name: str, mac: str) -> bool:
+        """
+        Agrega un dispositivo a la lista de MACs registradas.
+        Args:
+            name: Nombre del dispositivo.
+            mac: Dirección MAC del cliente WiFi.
+        Returns:
+            bool: True si la MAC quedó registrada.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        mac_norm = normalize_mac(mac)
+        if await self.is_mac_registered(mac_norm):
+            return True
+        if await self.is_registered_list_full():
+            return False
+        if not await self.is_user_connected(mac_norm):
+            return False
+        try:
+            response = await self.http.post(
+                ROUTES["wls_action"],
+                data={
+                    "file": "wireless_ac",
+                    "dir": "admin/",
+                    "mac": "AddFilterMac",
+                    "mac0": f"{name},{mac_norm}",
+                    "mac16": "",
+                },
+                headers={"Connection": "close"},
+                follow_redirects=False,
+                timeout=60.0,
+            )
+            if response.status_code not in (302, 303):
+                return False
+            return await self.is_mac_registered(mac_norm)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error al agregar MAC a la lista de registradas."
             ) from e
