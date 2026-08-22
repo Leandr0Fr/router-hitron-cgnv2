@@ -209,10 +209,51 @@ class Hitron:
                 follow_redirects=False,
                 timeout=60.0,
             )
-            if response.status_code not in (302, 303):
-                return False
-            return await self.is_mac_registered(mac_norm)
+        except httpx.ReadTimeout:
+            response = None
         except httpx.HTTPError as e:
             raise HitronRequestError(
                 "Error al agregar MAC a la lista de registradas."
             ) from e
+        if response is not None and response.status_code not in (302, 303):
+            return False
+        return await self.is_mac_registered(mac_norm)
+
+    async def remove_registered_mac(self, name: str,  mac: str) -> bool:
+        """
+        Elimina una MAC de la lista de registradas.
+        Args:
+            name: Nombre del dispositivo.
+            mac: Dirección MAC del cliente WiFi.
+        Returns:
+            bool: True si la MAC quedó eliminada.
+
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        mac_norm = normalize_mac(mac)
+        if not await self.is_mac_registered(mac_norm):
+            return True
+        try:
+            response = await self.http.post(
+                ROUTES["wls_action"],
+                data={
+                    "file": "wireless_ac",
+                    "dir": "admin/",
+                    "mac": "DelFilterMac",
+                    "mac0": f"{name},{mac_norm}",
+                    "mac16": "",
+                },
+                headers={"Connection": "close"},
+                follow_redirects=False,
+                timeout=60.0,
+            )
+        except httpx.ReadTimeout:
+            response = None
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error al eliminar MAC de la lista de registradas."
+            ) from e
+        if response is not None and response.status_code not in (302, 303):
+            return False
+        return not await self.is_mac_registered(mac_norm)
