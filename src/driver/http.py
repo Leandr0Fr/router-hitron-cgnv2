@@ -4,19 +4,37 @@ import asyncio
 import httpx
 
 from src.config.settings import settings
+from src.constants.firmware import MAX_TRUST_HOST_DEFAULT
 from src.constants.urls import BASE_URL, ROUTES
-from src.driver.model import LoginResponse, MacsConnected, RegisteredMac, StatusResponse
+from src.driver.model import (
+    InternetFilterLan,
+    InternetFilterWifi,
+    LinkStatus,
+    LoginResponse,
+    MacsConnected,
+    RegisteredMac,
+    StatusResponse,
+    SystemInfo,
+    WifiClientSignal,
+    WifiConfig,
+)
 from src.driver.ssl import get_ssl_router
 from src.enums.status_list import WifiAccess
 from src.exceptions.exceptions import HitronAuthError, HitronRequestError
+from src.utils.cable import parse_link_status
 from src.utils.cookie import get_clean_cookie
+from src.utils.firewall import parse_internet_filter_lan
+from src.utils.lan import parse_lan_devices
+from src.utils.mac import normalize_mac
 from src.utils.ping import has_ping_packets
+from src.utils.system import parse_system_info
 from src.utils.wireless import (
     get_actual_wifi_access,
-    normalize_mac,
+    get_max_trust_host,
     parse_connected_macs,
     parse_registered_macs,
-    parse_lan_devices
+    parse_wifi_clients_signal,
+    parse_wifi_config,
 )
 
 
@@ -131,7 +149,7 @@ class Hitron:
         if not self.is_authenticated:
             raise HitronAuthError("Es necesario loguearse previamente")
         registered = await self.get_registered_macs()
-        return len(registered) == 16
+        return len(registered) == MAX_TRUST_HOST_DEFAULT
 
     async def actual_access_is(self, access: WifiAccess) -> bool:
         """
@@ -169,6 +187,130 @@ class Hitron:
                 "Error de red al obtener los dispositivos de la LAN"
             ) from e
 
+    async def get_wifi_clients_signal(self) -> list[WifiClientSignal]:
+        """
+        Señal de cada cliente WiFi asociado (RSSI, modo físico, tasa y TX).
+        Args:
+            None
+        Returns:
+            list[WifiClientSignal]: Foto del momento parseada de AllRecievedSignal.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(ROUTES["wifi_signal"], follow_redirects=True)
+            return parse_wifi_clients_signal(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener la señal de los clientes WiFi"
+            ) from e
+
+    async def get_internet_filter_lan(self) -> InternetFilterLan:
+        """
+        Filtro MAC del firewall: modo y tablas Allow / Deny.
+        Deja al dispositivo asociado y con IP, solo le corta internet (WiFi y Ethernet).
+        Args:
+            None
+        Returns:
+            InternetFilterLan: Modo (LanAccess), tablas y tope por tabla.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(
+                ROUTES["firewall_macfilter"], follow_redirects=True
+            )
+            return parse_internet_filter_lan(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener el filtro MAC del firewall"
+            ) from e
+
+    async def get_internet_filter_wifi(self) -> InternetFilterWifi:
+        """
+        Filtro de asociación WiFi: modo y Wireless Control List.
+        En DENY el dispositivo queda fuera del WiFi por completo.
+        Args:
+            None
+        Returns:
+            InternetFilterWifi: Modo (WifiAccess), MACs registradas y tope de la lista.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(ROUTES["list_macs"], follow_redirects=True)
+            return InternetFilterWifi(
+                mode=get_actual_wifi_access(response.text),
+                registered=parse_registered_macs(response.text),
+                max_entries=get_max_trust_host(response.text),
+            )
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener el filtro de acceso WiFi"
+            ) from e
+
+    async def get_link_status(self) -> LinkStatus:
+        """
+        Estado del enlace DOCSIS con el ISP, sin esperar el ping.
+        Operativo no garantiza internet (DNS, caída aguas arriba): status() lo confirma.
+        Args:
+            None
+        Returns:
+            LinkStatus: Etapa, operativo, acceso a red y rechazo del CMTS.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(
+                ROUTES["cable_initialization"], follow_redirects=True
+            )
+            return parse_link_status(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener el estado del enlace"
+            ) from e
+
+    async def get_system_info(self) -> SystemInfo:
+        """
+        Datos del equipo: modelo, serie, firmware, MACs, hora y uptime.
+        Si uptime_seconds baja entre lecturas, el módem se reinició.
+        Args:
+            None
+        Returns:
+            SystemInfo: Parseado de c_systeminfo en cable-Systeminfo.asp.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(ROUTES["system_info"], follow_redirects=True)
+            return parse_system_info(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener la información del equipo"
+            ) from e
+
+    async def get_wifi_config(self) -> WifiConfig:
+        """
+        Configuración WiFi: radio, modo, canal, ancho, SSIDs, WPS y seguridad.
+        Hace dos GET (wireless.asp y wireless_e.asp). Nunca devuelve la clave WiFi.
+        Args:
+            None
+        Returns:
+            WifiConfig: Estado completo de la radio 2,4 GHz.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            basic = await self.http.get(ROUTES["wifi_basic"], follow_redirects=True)
+            security = await self.http.get(
+                ROUTES["wifi_security"], follow_redirects=True
+            )
+            return parse_wifi_config(basic.text, security.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener la configuración WiFi"
+            ) from e
+
     # ------------------------------------------- POST ---------------------------------------------
 
     async def login(self) -> LoginResponse:
@@ -197,11 +339,13 @@ class Hitron:
             host: str -> url al que se le hace un ping para saber si el router tiene
             conexión a internet
         Returns
-            StatusResponse: Diccionario con el estado del router.
+            StatusResponse: Diccionario con el estado del router (incluye el enlace DOCSIS).
         """
         if not self.is_authenticated:
             return StatusResponse(False, False)
         try:
+            # Enlace con el ISP como dato adicional; el ping sigue siendo la confirmación.
+            link = await self.get_link_status()
             await self.http.post(
                 ROUTES["lan_ping"],
                 data={"file": "feat-lan-debug", "dir": "admin/", "ping": host},
@@ -217,7 +361,7 @@ class Hitron:
                     connect = True
                     break
                 await asyncio.sleep(1)
-            return StatusResponse(connect, True)
+            return StatusResponse(connect, True, link)
         except httpx.HTTPError as e:
             raise HitronRequestError(
                 "Error de red al obtener el estado del router"

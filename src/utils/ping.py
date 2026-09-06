@@ -4,16 +4,7 @@ Parsea el HTML del diagnóstico de ping del router Hitron CGNV2.
 
 import re
 
-# Recorta startClock() hasta el primer return, para no mezclar otros "end" del HTML.
-_START_CLOCK_RE = re.compile(
-    r"function\s+startClock\s*\(\s*\)\s*\{(.*?)return",
-    re.DOTALL,
-)
-# Solo la asignación real: result = "..."; el comentario de prueba usa comillas simples.
-_RESULT_RE = re.compile(r'result\s*=\s*"([^"]*)"')
-_PACKET_RE = re.compile(r"64 bytes from")
-
-MIN_PING_PACKETS = 2
+from src.constants.firmware import MIN_PING_PACKETS
 
 
 def has_ping_packets(html: str, min_packets: int = MIN_PING_PACKETS) -> bool:
@@ -25,13 +16,7 @@ def has_ping_packets(html: str, min_packets: int = MIN_PING_PACKETS) -> bool:
     Returns:
         True si hay al menos `min_packets` respuestas ICMP.
     """
-    clock_match = _START_CLOCK_RE.search(html)
-    if not clock_match:
+    match = re.search(r'result\s*=\s*"([^"]*)"', html)
+    if not match:
         return False
-
-    result_match = _RESULT_RE.search(clock_match.group(1))
-    if not result_match:
-        return False
-
-    packets = _PACKET_RE.findall(result_match.group(1))
-    return len(packets) >= min_packets
+    return match.group(1).count("64 bytes from") >= min_packets
