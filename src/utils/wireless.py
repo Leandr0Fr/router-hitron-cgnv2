@@ -1,10 +1,10 @@
 """
-Parsea el HTML de control de acceso WiFi del router Hitron CGNV2.
+Parsea el HTML de control de acceso WiFi y dispositivos LAN del router Hitron CGNV2.
 """
 
 import re
 
-from src.driver.model import RegisteredMac
+from src.driver.model import MacsConnected, RegisteredMac
 from src.enums.status_list import WifiAccess
 
 
@@ -76,3 +76,37 @@ def get_actual_wifi_access(html: str) -> WifiAccess:
     if not option:
         raise ValueError("No se encontró la opción selected de access_type")
     return WifiAccess(int(option.group(1)))
+
+
+def parse_lan_devices(html: str) -> list[MacsConnected]:
+    """
+    Extrae los dispositivos LAN desde CpeInfoBase (el HTML de la tabla llega vacío).
+    Args:
+        html: HTML de /admin/feat-lan-ip.asp.
+    Returns:
+        list[MacsConnected]: ip, hostname, MAC, tipo e interfaz. Omite leases inactive.
+    """
+    match = re.search(r"(?:var\s+)?CpeInfoBase\s*=\s*\"([^\"]*)\"", html)
+    if not match:
+        return []
+    devices: list[MacsConnected] = []
+    # Cada entrada: ip,hostname,mac,tipo,interfaz,estado,flag separados por |.
+    for entry in match.group(1).split("|"):
+        if not entry.strip():
+            continue
+        parts = entry.split(",")
+        if len(parts) < 6:
+            continue
+        ip, hostname, mac, type_ip, interface, status = parts[:6]
+        if status.strip().lower() == "inactive":
+            continue
+        devices.append(
+            MacsConnected(
+                device=hostname,
+                ip=ip,
+                mac=normalize_mac(mac),
+                type_ip=type_ip,
+                interface=interface,
+            )
+        )
+    return devices

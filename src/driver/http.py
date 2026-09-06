@@ -5,7 +5,7 @@ import httpx
 
 from src.config.settings import settings
 from src.constants.urls import BASE_URL, ROUTES
-from src.driver.model import LoginResponse, RegisteredMac, StatusResponse
+from src.driver.model import LoginResponse, MacsConnected, RegisteredMac, StatusResponse
 from src.driver.ssl import get_ssl_router
 from src.enums.status_list import WifiAccess
 from src.exceptions.exceptions import HitronAuthError, HitronRequestError
@@ -16,6 +16,7 @@ from src.utils.wireless import (
     normalize_mac,
     parse_connected_macs,
     parse_registered_macs,
+    parse_lan_devices
 )
 
 
@@ -148,6 +149,24 @@ class Hitron:
         except httpx.HTTPError as e:
             raise HitronRequestError(
                 "Error de red al obtener la lista de MACs registradas"
+            ) from e
+
+    async def get_lan_devices(self) -> list[MacsConnected]:
+        """
+        Vista completa de la LAN (WiFi + Ethernet) con nombre e IP.
+        Args:
+            None
+        Returns:
+            list[MacsConnected]: Dispositivos parseados de CpeInfoBase.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(ROUTES["lan_ip"], follow_redirects=True)
+            return parse_lan_devices(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener los dispositivos de la LAN"
             ) from e
 
     # ------------------------------------------- POST ---------------------------------------------

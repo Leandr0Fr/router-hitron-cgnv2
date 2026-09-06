@@ -27,6 +27,7 @@ class StatusResponse:
     connect: bool
     authenticated: bool
 
+@dataclass
 class RegisteredMac(TypedDict):
     """
     Entrada de la lista de MACs registradas (Wireless Control List).
@@ -39,3 +40,20 @@ class RegisteredMac(TypedDict):
     index: int
     name: str
     mac: str
+
+@dataclass
+class MacsConnected(TypedDict):
+    """
+    Dispositivo de la LAN (WiFi + Ethernet) tomado de CpeInfoBase.
+    Args:
+        device: Hostname DHCP (varios celulares salen unknown).
+        ip: IP del dispositivo en formato 192.168.0.X.
+        mac: Dirección MAC en formato AA:BB:CC:DD:EE:FF.
+        type_ip: Tipo de IP (DHCP-IP o autoasignada).
+        interface: wlan (WiFi) o cpmac (Ethernet).
+    """
+    device: str
+    ip: str
+    mac: str
+    type_ip: str
+    interface: str
