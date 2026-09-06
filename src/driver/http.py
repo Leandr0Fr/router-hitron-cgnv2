@@ -7,6 +7,7 @@ from src.config.settings import settings
 from src.constants.urls import BASE_URL, ROUTES
 from src.driver.model import LoginResponse, RegisteredMac, StatusResponse
 from src.driver.ssl import get_ssl_router
+from src.enums.status_list import WifiAccess
 from src.exceptions.exceptions import HitronAuthError, HitronRequestError
 from src.utils.cookie import get_clean_cookie
 from src.utils.ping import has_ping_packets
@@ -14,6 +15,7 @@ from src.utils.wireless import (
     normalize_mac,
     parse_connected_macs,
     parse_registered_macs,
+    get_actual_wifi_access,
 )
 
 class Hitron:
@@ -257,3 +259,85 @@ class Hitron:
         if response is not None and response.status_code not in (302, 303):
             return False
         return not await self.is_mac_registered(mac_norm)
+
+    async def only_macs_register(self) -> bool:
+        """
+        Solo las MACs registradas pueden acceder al Wi-Fi.
+        Args:
+            None
+        Returns:
+            bool: True si el permiso quedó en ALLOW.
+        """
+        return await self._set_wifi_access(WifiAccess.ALLOW)
+
+    async def deny_macs_register(self) -> bool:
+        """
+        Las MACs registradas no pueden acceder al Wi-Fi.
+        Args:
+            None
+        Returns:
+            bool: True si el permiso quedó en DENY.
+        """
+        return await self._set_wifi_access(WifiAccess.DENY)
+
+    async def allow_all_macs(self) -> bool:
+        """
+        Todas las MACs pueden acceder al Wi-Fi.
+        Args:
+            None
+        Returns:
+            bool: True si el permiso quedó en ALL.
+        """
+        return await self._set_wifi_access(WifiAccess.ALL)
+
+    async def _set_wifi_access(self, access: WifiAccess) -> bool:
+        """
+        Cambia el modo de acceso WiFi con POST a /goform/Wls.
+        Args:
+            access: Modo a aplicar (ALL, ALLOW o DENY).
+        Returns:
+            bool: True si el panel quedó en ese modo.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.post(
+                ROUTES["wls_action"],
+                data={
+                    "file": "wireless_ac",
+                    "dir": "admin/",
+                    "mac": "",
+                    "ssid_list": 0,
+                    "access_type": access.value,
+                },
+                headers={"Connection": "close"},
+                follow_redirects=False,
+                timeout=60.0,
+            )
+        except httpx.ReadTimeout:
+            response = None
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error al cambiar el acceso de las MACs registradas."
+            ) from e
+        if response is not None and response.status_code not in (302, 303):
+            return False
+        return await self.actual_access_is(access)
+
+    async def actual_access_is(self, access: WifiAccess) -> bool:
+        """
+        Verifica si el actual acceso es igual al propuesto.
+        Args:
+            access: Accesso a consultar 
+        Returns:
+            bool: True si el accesso consultado es el que está actualmente.
+        """
+        if not self.is_authenticated:
+            raise HitronAuthError("Es necesario loguearse previamente")
+        try:
+            response = await self.http.get(ROUTES["list_macs"], follow_redirects=True)
+            return access == get_actual_wifi_access(response.text)
+        except httpx.HTTPError as e:
+            raise HitronRequestError(
+                "Error de red al obtener la lista de MACs registradas"
+            ) from e

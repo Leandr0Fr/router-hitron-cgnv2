@@ -5,6 +5,7 @@ Parsea el HTML de control de acceso WiFi del router Hitron CGNV2.
 import re
 
 from src.driver.model import RegisteredMac
+from src.enums.status_list import WifiAccess
 
 
 def normalize_mac(mac: str) -> str:
@@ -49,3 +50,29 @@ def parse_registered_macs(html: str) -> list[RegisteredMac]:
         )
         index += 1
     return macs
+
+
+def get_actual_wifi_access(html: str) -> WifiAccess:
+    """
+    Extrae el modo de acceso WiFi de la opción selected del selector access_type.
+    Args:
+        html: HTML de /admin/wireless_ac.asp.
+    Returns:
+        WifiAccess: ALL (0), ALLOW (1) o DENY (2).
+    """
+    select = re.search(
+        r'<select[^>]*\bname=["\']?access_type["\']?[^>]*>(.*?)</select>',
+        html,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not select:
+        raise ValueError("No se encontró el selector access_type en el HTML")
+    # selected puede ir antes o después de value, con o sin comillas.
+    option = re.search(
+        r'<option\b(?=[^>]*\bselected)[^>]*\bvalue=["\']?([0-2])["\']?',
+        select.group(1),
+        re.IGNORECASE,
+    )
+    if not option:
+        raise ValueError("No se encontró la opción selected de access_type")
+    return WifiAccess(int(option.group(1)))
