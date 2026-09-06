@@ -2,7 +2,7 @@
 
 from src.config.settings import settings
 
-BASE_URL = f"https://{settings.host}"
+BASE_URL = f"{settings.scheme}://{settings.host}"
 
 ROUTES: dict[str, str] = {
     "login": f"{BASE_URL}/login.asp",

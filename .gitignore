@@ -5,3 +5,12 @@ __pycache__/
 .venv/
 venv/
 .vscode/
+# HTML vivo del panel: tiene MACs, nombres y claves WiFi.
+mock/
+tests/run_mock_flow.py
+TASKS.md
+FEATURES.md
+DIAGRAMS.md
+serve_mock.py
+main.py
+todo.txt
